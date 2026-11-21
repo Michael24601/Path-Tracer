@@ -238,7 +238,7 @@
         }
     },
     
-    "renderer-": {
+    "renderer": {
         "pixel-resolution": [512, 512],
         "message-count": 10,
         "integrator": {
@@ -257,7 +257,7 @@
     },
 
 
-    "renderer": {
+    "renderer-": {
         "pixel-resolution": [512, 512],
         "message-count": 5,
         "integrator": {

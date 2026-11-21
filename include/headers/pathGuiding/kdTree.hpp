@@ -3,9 +3,9 @@
 #define PATH_TRACER_KD_TREE_HPP
 
 #include <atomic>
-#include <vector>
 #include "config.hpp"
-#include <string>
+#include "visualizer/visualizable.hpp"
+
 
 namespace pathtracer{
 
@@ -162,6 +162,11 @@ namespace pathtracer{
                 int& qZeroLeaves, real& qMinFlux, real& qMaxFlux, 
                 real& qLeafSum, real& qDepthSum) const;
 
+
+            void collectCells(const Vector3& min, const Vector3& max, int depth,
+                VisualizableData& out) const;
+
+
         };
 
         // How many samples per leaf node we tolerate
@@ -218,6 +223,9 @@ namespace pathtracer{
 
 
         void printStatistics() const;
+
+
+        VisualizableData getVisualizationData() const;
 
     };
 

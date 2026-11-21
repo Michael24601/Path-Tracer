@@ -586,4 +586,40 @@ namespace pathtracer{
             minFlux, maxFlux, leafSum, depthSum);
     }
 
+
+    void QuadTree::Node::collectCells(const Vector2& min, const Vector2& max,
+        real density, VisualizableData& out) const{
+
+        real flux = getFlux();
+
+        // Same fallback as pdf()
+        if(isLeaf() || flux < EPSILON){
+            out.push_back({{min.x(), min.y()}, {max.x(), max.y()}, density});
+            return;
+        }
+
+        Vector2 mid = (min + max) * 0.5;
+
+        for(int i = 0; i < 4; i++){
+            Vector2 childMin((i & 1) ? mid.x() : min.x(),
+                (i & 2) ? mid.y() : min.y());
+            Vector2 childMax((i & 1) ? max.x() : mid.x(),
+                (i & 2) ? max.y() : mid.y());
+
+            real childDensity = density * (children[i]->getFlux() / flux) * 4.0;
+
+            children[i]->collectCells(childMin, childMax, childDensity, out);
+        }
+    }
+
+
+    VisualizableData QuadTree::getVisualizationData() const{
+        VisualizableData data;
+        m_root->collectCells(Vector2(0.0), Vector2(1.0), 1.0, data);
+        return data;
+    }
+
+
 }
+
+

@@ -4,7 +4,8 @@
 
 #include <atomic>
 #include "config.hpp"
-#include <vector>
+#include "visualizer/visualizable.hpp"
+
 
 namespace pathtracer{
 
@@ -29,6 +30,8 @@ namespace pathtracer{
         typedef Node* NodePtr;
 
         class Node{
+
+            friend class QuadTree;
 
         private:
 
@@ -136,6 +139,13 @@ namespace pathtracer{
             void gatherStatistics(int depth, int& nodes, int& leaves, 
                 int& maxDepth, int& zeroLeaves, real& minFlux, 
                 real& maxFlux, real& leafSum, real& depthSum) const;
+
+
+            // Visualizes the density at each node. Fills data into out.
+            void collectCells(const Vector2& min, const Vector2& max, 
+                real density, VisualizableData& out) const;
+                
+
         };
 
         // The root of the tree
@@ -212,6 +222,9 @@ namespace pathtracer{
         void gatherStatistics(int& nodes, int& leaves, int& maxDepth,
             int& zeroLeaves, real& minFlux, real& maxFlux, real& leafSum,
             real& depthSum) const;
+
+
+        VisualizableData getVisualizationData() const;
 
     };
 

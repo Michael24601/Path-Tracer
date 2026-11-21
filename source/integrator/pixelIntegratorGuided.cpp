@@ -73,7 +73,7 @@ namespace pathtracer{
             real guidePdf = dTree->pdf(wi);
             real bsdfPdf = sample.pdf();
 
-            pdf = (random <= m_alpha) ? guidePdf : bsdfPdf;
+            pdf = m_alpha * guidePdf + (1.0 - m_alpha) * bsdfPdf;
             weight = sample.bsdf() * sample.cosine() / pdf;
             cosine = sample.cosine();
 
@@ -188,7 +188,7 @@ namespace pathtracer{
                     // wrongly skew the result during rendering when the wo
                     // direction at the same point x is different.
                     // In other words, we use an estimate of the irradiance.
-                    Vector3 incoming = intensity / pdf[i];
+                    Vector3 incoming = intensity * cos[i] / pdf[i];
 
                     real weight = 0.5;
                     // We weight it fully if no NEE or other contribution

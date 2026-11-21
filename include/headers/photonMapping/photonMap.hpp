@@ -4,6 +4,7 @@
 
 #include <vector>
 #include "photon.hpp"
+#include "visualizer/visualizable.hpp"
 
 namespace pathtracer{
 
@@ -54,6 +55,10 @@ namespace pathtracer{
                 std::vector<Photon>& inRadiusPhotons, const Vector3& center, 
                 real radiusSquared, int depth) const;
 
+
+            void collectCells(const Vector3& min, const Vector3& max, int depth,
+                VisualizableData& out) const;
+
         };
 
         // The root of the tree
@@ -73,6 +78,9 @@ namespace pathtracer{
 
         void getPhotons(std::vector<Photon>& photons, const Vector3& center, 
             real radius) const;
+
+
+        VisualizableData getVisualizationData() const;
 
     };
 

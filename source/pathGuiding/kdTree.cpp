@@ -8,7 +8,6 @@
 #include "logger.hpp"
 #include <limits>
 #include <algorithm>
-#include "pathGuiding/quadTreeUtil.hpp"
 #include "image/imageIo.hpp"
 #include <iomanip>
 #include <filesystem>
@@ -540,6 +539,36 @@ namespace pathtracer{
         LOG_DEBUG("DTree leaf flux average: " + std::to_string(avgQFlux));
         LOG_DEBUG("DTree leaf flux maximum: " + std::to_string(qMaxFlux));
         LOG_DEBUG("DTree zero flux leaf count: " + std::to_string(qZeroLeaves));
+    }
+
+
+    void KdTree::Node::collectCells(const Vector3& min, const Vector3& max,
+        int depth, VisualizableData& out) const{
+
+        if(isLeaf()){
+            out.push_back({{min.x(), min.y(), min.z()},
+                {max.x(), max.y(), max.z()}, dTree->getFlux()});
+
+            return;
+        }
+
+        int axis = depth % 3;
+        real mid = 0.5 * (min[axis] + max[axis]);
+
+        Vector3 lowerMax = max;
+        lowerMax[axis] = mid;
+        children[0]->collectCells(min, lowerMax, depth + 1, out);
+
+        Vector3 upperMin = min;
+        upperMin[axis] = mid;
+        children[1]->collectCells(upperMin, max, depth + 1, out);
+    }
+
+    
+    VisualizableData KdTree::getVisualizationData() const{
+        VisualizableData data;
+        m_root->collectCells(Vector3(0.0), Vector3(1.0), 0, data);
+        return data;
     }
 
 

@@ -147,19 +147,19 @@
 
 
     "renderer": {
-        "pixel-resolution": [1024, 512],
+        "pixel-resolution": [512, 256],
         "message-count": 10,
         "integrator": {
             "type": "path-tracer-nee-sms",
             "parameters": {
                 "max-depth": 100,
-                "sample-count": 5,
+                "sample-count": 20,
                 "use-halfvector": false,
                 "biased": false,
                 "two-stage": false,
                 "max-newton-iterations": 20,
                 "max-unbiased-trials": -1,
-                "max-biased-trials": 10
+                "max-biased-trials": 100
             }
         }
     },
@@ -167,12 +167,12 @@
 
     "renderer-": {
         "pixel-resolution": [1024, 512],
-        "message-count": 10000,
+        "message-count": 10,
         "integrator": {
             "type": "light-tracer",
             "parameters": {
                 "max-depth": 100,
-                "path-count": 100000000
+                "path-count": 10000000
             }
         }
     },

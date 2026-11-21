@@ -108,7 +108,6 @@ namespace pathtracer{
 
                 // If it worked, we can just return contribution
                 // weighted by throughput. Otherwise it is 0.0 anyway.
-                Vector3 contribution(0.0);
                 
                 for(const SmsOutput& output: outputs){
 

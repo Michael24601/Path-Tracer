@@ -150,4 +150,54 @@ namespace pathtracer{
         m_root->getPhotons(m_photons, photons, center, radius * radius, 0);
     }
 
+
+
+    void PhotonMap::Node::collectCells(const Vector3& min, const Vector3& max,
+        int depth, VisualizableData& out) const{
+
+        if(isLeaf()){
+            Vector3 size = max - min;
+            real volume = size.x() * size.y() * size.z();
+
+            // Photon density, which is photons per unit volume
+            real value = volume > 0 ? numberOfPhotons / volume : 0.0;
+
+            out.push_back({{min.x(), min.y(), min.z()},
+                {max.x(), max.y(), max.z()}, value});
+            return;
+        }
+
+        int axis = depth % 3;
+
+        Vector3 leftMax = max;
+        leftMax[axis] = m_splitValue;
+        left->collectCells(min, leftMax, depth + 1, out);
+
+        Vector3 rightMin = min;
+        rightMin[axis] = m_splitValue;
+        right->collectCells(rightMin, max, depth + 1, out);
+    }
+
+
+    VisualizableData PhotonMap::getVisualizationData() const{
+        VisualizableData data;
+
+        if(m_photons.empty()){
+            return data;
+        }
+
+        // The root box is the bounding box of the photons
+        Vector3 lo = m_photons[0].point.position();
+        Vector3 hi = lo;
+
+        for(const Photon& photon : m_photons){
+            lo = lo.min(photon.point.position());
+            hi = hi.max(photon.point.position());
+        }
+
+        m_root->collectCells(lo, hi, 0, data);
+        return data;
+    }
+
+
 }
