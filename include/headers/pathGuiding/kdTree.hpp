@@ -5,6 +5,7 @@
 #include <atomic>
 #include "config.hpp"
 #include "visualizer/visualizable.hpp"
+#include <vector>
 
 
 namespace pathtracer{
@@ -25,17 +26,11 @@ namespace pathtracer{
 
     private:
 
-        class Node;
-        typedef Node* NodePtr;
+        struct Node{
 
-        class Node{
-
-            friend class KdTree;
-
-        private:
-
-            // The children of this node
-            Node* children[2];
+            // The children of this node start their index here,
+            // and the rest are contiguous
+            long firstChild;
 
             // The sample count in a spatial node. 
             // It is atomic as multiple threads may write (sum) into it. 
@@ -46,19 +41,22 @@ namespace pathtracer{
             // Directional tree (only in leafs)
             QuadTree* dTree;
 
-        public:
 
             Node(real weight);
 
             ~Node();
 
-            // Prunes the descendants of a node
-            void cleanSubtree();
+
+            Node(const Node&) = delete;
+            Node& operator=(const Node&) = delete;
+            Node(Node&& other) noexcept;
+            Node& operator=(Node&& other) noexcept;
+
 
             void setDTree(QuadTree* tree);
 
             inline bool isLeaf() const {
-                return !children[0];
+                return firstChild < 0;
             }
 
             inline void addSample(real weight){
@@ -81,6 +79,7 @@ namespace pathtracer{
 
             // Returns the index of the child containing the point
             // (given in node local coordinates).
+            // Returns an offset, not an absolute index, so between 0 and 1
             int childIndex(const Vector3& p, int depth) const;
 
             // Transform a point in the local coordinate space of
@@ -93,87 +92,92 @@ namespace pathtracer{
             Vector3 transformFromChild(const Vector3& p, int child,
                 int depth) const;
 
-            // Subdivides the node, and gives each child half its sample count
-            // and a copy of its quadTree.
-            void subdivide();
-
-            // This function needs to accumulate a sample. It does that
-            // by going down the tree, adding the sample to the leaf
-            // it arrives at, and then calling the accumulate function
-            // of the dTree.
-            void accumulate(const Vector3& p, const Vector3& direction, 
-                real weight, real contribution, DirectionalFilter dFilter, 
-                int depth);
-
-            // Recomputes the sample count of the parent using the childrens'
-            // but first recomputes children's since they may be stale too. 
-            void recomputeSampleWeight();
-
-            // Finds dTree in leaf associated with point p
-            QuadTree* getDTree(const Vector3& p, int depth) const;
-
-
-            // Returns the dtree of the current node (can be called for
-            // internal node, which returns null)
-            QuadTree* getDTree() const{
-                return dTree;
-            }
-
-            // Adapts a node: if it's a leaf with too many samples
-            // subdivides it into 2 children with half the count. 
-            // If an internal node has too little samples, prunes its
-            // descendants.
-            void adaptNode(real threshold);
-
-            // Resets the subtree (sets sample count to 0)
-            // And resets all dTrees in it.
-            void reset();
-
-            // Creates a copy of the structure of the tree, with the same flux.
-            // Sets the children of newNode.
-            void copy(NodePtr newNode) const;
-
-
-            real getSampleWeight(const Vector3& p, int depth) const;
-
-            // Descends into leaf containing p, jitters it so it's 
-            // possibly in another leaf, then returns jittered p in 
-            // global root coordinates. Used in filtering.
-            Vector3 jitter(const Vector3& p, int depth) const;
-
-
-            // Returns the box centered at p of the same size as the leaf
-            // it is in.
-            AxisAlignedBox boxAt(const Vector3& p, int depth) const;
-
-
-            // This function accumulates not in leaf of point p, but in all
-            // leafs that intersect the given box.
-            // The weight that is accumulated is divided based on overlap
-            // proportion.
-            void accumulateBox(const AxisAlignedBox& box, 
-                const Vector3& direction, real weight, real contribution, 
-                DirectionalFilter dFilter, int depth);
-
-
-            void gatherStatistics(int depth, int& kdNodes, int& kdLeaves, 
-                int& kdMaxDepth, real& minWeight, real& maxWeight, 
-                real& weightSum, int& qNodes, int& qLeaves, int& qMaxDepth, 
-                int& qZeroLeaves, real& qMinFlux, real& qMaxFlux, 
-                real& qLeafSum, real& qDepthSum) const;
-
-
-            void collectCells(const Vector3& min, const Vector3& max, int depth,
-                VisualizableData& out) const;
-
-
         };
 
         // How many samples per leaf node we tolerate
         int m_threshold;
 
-        // The root of the tree
-        NodePtr m_root;
+
+        std::vector<Node> nodes;
+
+        
+        // These are auxiliary recursive functions
+
+
+        void pruneSubtree(long index);
+
+
+        void subdivide(long index);
+
+
+        // This function needs to accumulate a sample. It does that
+        // by going down the tree, adding the sample to the leaf
+        // it arrives at, and then calling the accumulate function
+        // of the dTree.
+        void accumulate(long index, const Vector3& p, const Vector3& direction, 
+            real weight, real contribution, DirectionalFilter dFilter, 
+            int depth);
+
+
+        // Recomputes the sample count of the parent using the childrens'
+        // but first recomputes children's since they may be stale too. 
+        void recomputeSampleWeight(long index);
+
+        // Finds dTree in leaf associated with point p
+        QuadTree* getDTree(long index, const Vector3& p, int depth) const;
+
+
+        // Adapts a node: if it's a leaf with too many samples
+        // subdivides it into 2 children with half the count. 
+        // If an internal node has too little samples, prunes its
+        // descendants.
+        void adaptNode(long index);
+
+        // Resets the subtree (sets sample count to 0)
+        // And resets all dTrees in it.
+        void reset(long index);
+
+
+        // Creates a copy of the structure of the tree, with the same flux.
+        // Sets the children of newNode.
+        // This makes the vector mor ecompact by removing pruned cells,
+        // and it returns the new index of the destination node.
+        void copySubtree(long sourceIndex, KdTree& destination,
+            long destinationIndex) const;
+
+
+        real getSampleWeight(long index, const Vector3& p, int depth) const;
+
+        // Descends into leaf containing p, jitters it so it's 
+        // possibly in another leaf, then returns jittered p in 
+        // global root coordinates. Used in filtering.
+        Vector3 jitter(long index, const Vector3& p, int depth) const;
+
+
+        // Returns the box centered at p of the same size as the leaf
+        // it is in.
+        AxisAlignedBox boxAt(long index, const Vector3& p, int depth) const;
+
+
+        // This function accumulates not in leaf of point p, but in all
+        // leafs that intersect the given box.
+        // The weight that is accumulated is divided based on overlap
+        // proportion.
+        void accumulateBox(long index, const AxisAlignedBox& box, 
+            const Vector3& direction, real weight, real contribution, 
+            DirectionalFilter dFilter, int depth);
+
+
+        void gatherStatistics(long index, int depth, int& kdNodes, int& kdLeaves, 
+            int& kdMaxDepth, real& minWeight, real& maxWeight, 
+            real& weightSum, int& qNodes, int& qLeaves, int& qMaxDepth, 
+            int& qZeroLeaves, real& qMinFlux, real& qMaxFlux, 
+            real& qLeafSum, real& qDepthSum) const;
+
+
+        void collectCells(long index, const Vector3& min, const Vector3& max, 
+            int depth, VisualizableData& out) const;
+
 
     public:
 

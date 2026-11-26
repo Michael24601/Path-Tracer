@@ -205,7 +205,7 @@
                 "normal-map": {
                     "type": "texture",
                     "parameters": {
-                        "file-name": "data/textures/wave.png",
+                        "file-name": "data/textures/wavy_normal.png",
                         "border-mode": "repeat",
                         "filter-mode": "bilinear",
                         "file-type": "png"
@@ -245,12 +245,12 @@
             "type": "path-tracer-nee-sms",
             "parameters": {
                 "max-depth": 100,
-                "sample-count": 10,
+                "sample-count": 24,
                 "use-halfvector": false,
                 "biased": false,
                 "two-stage": false,
                 "max-newton-iterations": 20,
-                "max-unbiased-trials": 20000,
+                "max-unbiased-trials": -1,
                 "max-biased-trials": 10
             }
         }
@@ -264,11 +264,11 @@
             "type": "path-tracer-nee-mis-guided",
             "parameters": {
                 "max-depth": 100,
-                "sample-count": 20,
-                "iteration-count": 3,
-                "first-iteration-sample-count": 4,
+                "sample-count": 100,
+                "iteration-count": 4,
+                "first-iteration-sample-count": 2,
                 "spatial-subdivision-c": 12000,
-                "mis-alpha": 0.5
+                "mis-alpha": 0.75
             }
         }
     }

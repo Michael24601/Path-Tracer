@@ -16,28 +16,21 @@
 namespace pathtracer{
 
 
-    QuadTree::Node::Node(real flux) :
-        flux{flux},
-        children{nullptr, nullptr, nullptr, nullptr} {
-    }
+    QuadTree::Node::Node(real flux) : flux{flux}, firstChild{-1} {}
 
 
-    void QuadTree::Node::cleanSubtree(){
-
-        if(isLeaf()){
-            return;
-        }
-
-        for(int i = 0; i < 4; i++){
-            children[i]->cleanSubtree();
-            delete children[i];
-            children[i] = nullptr;
-        }
-    }
+    QuadTree::Node::Node(Node&& other) noexcept
+        : firstChild{other.firstChild},
+        flux{other.flux.load(std::memory_order_relaxed)} {}
 
 
-    bool QuadTree::Node::isLeaf() const{
-        return !children[0];
+    QuadTree::Node& QuadTree::Node::operator=(Node&& other) noexcept{
+
+        firstChild = other.firstChild;
+        flux.store(other.flux.load(std::memory_order_relaxed),
+            std::memory_order_relaxed);
+
+        return *this;
     }
 
 
@@ -144,69 +137,80 @@ namespace pathtracer{
     }
 
 
-    void QuadTree::Node::subdivide(){
+    void QuadTree::subdivide(long index){
 
-        if(!isLeaf()){
+        if(!nodes[index].isLeaf()){
             return;
         }
 
-        real newFlux = getFlux() / 4.0;
+        real newFlux = nodes[index].getFlux() / 4.0;
+        long firstChild = nodes.size();
 
-        children[0] = new Node(newFlux);
-        children[1] = new Node(newFlux);
-        children[2] = new Node(newFlux);
-        children[3] = new Node(newFlux);
+        nodes.emplace_back(newFlux);
+        nodes.emplace_back(newFlux);
+        nodes.emplace_back(newFlux);
+        nodes.emplace_back(newFlux);
+
+        nodes[index].firstChild = firstChild;
     }
 
 
-    void QuadTree::Node::accumulate(const Vector2& p, real contribution){
+    void QuadTree::pruneSubtree(long index){
+        nodes[index].firstChild = -1;
+    }
 
-        if(isLeaf()){
-            addFlux(contribution);
+
+    void QuadTree::accumulate(long index, const Vector2& p, real contribution){
+
+        if(nodes[index].isLeaf()){
+            nodes[index].addFlux(contribution);
             return;
         }
 
         // Otherwise, check children
-        int i = childIndex(p);
-        children[i]->accumulate(transformToChild(p, i), contribution);
+        int i = nodes[index].childIndex(p);
+        long childIndex = nodes[index].firstChild + i;
+
+        accumulate(childIndex, nodes[index].transformToChild(p, i), contribution);
     }
 
 
-    void QuadTree::Node::recomputeFlux(){
+    void QuadTree::recomputeFlux(long index){
 
-        if(isLeaf()){
+        if(nodes[index].isLeaf()){
             return;
         }
 
         real total{0.0};
 
         for(int i = 0; i < 4; i++){
-            children[i]->recomputeFlux();
-
-            real childFlux = children[i]->getFlux();
+            long childIndex = nodes[index].firstChild + i;
+            recomputeFlux(childIndex);
+            real childFlux = nodes[childIndex].getFlux();
             total += childFlux;
         }
 
-        flux.store(total);
+        nodes[index].flux.store(total);
     }
 
 
-    void QuadTree::Node::subdivideToDepth(int depth){
+    void QuadTree::subdivideToDepth(long index, int depth){
         if(depth <= 0) return;
 
-        if(isLeaf()){
-            subdivide();
+        if(nodes[index].isLeaf()){
+            subdivide(index);
         }
 
         for(int i = 0; i < 4; i++){
-            children[i]->subdivideToDepth(depth - 1);
+            long childIndex = nodes[index].firstChild + i;
+            subdivideToDepth(childIndex, depth - 1);
         }
     }
 
 
-    Vector2 QuadTree::Node::sample() const{
+    Vector2 QuadTree::sample(long index) const{
 
-        if(isLeaf()){
+        if(nodes[index].isLeaf()){
             // Just samples the local space uniformly
             return Random::next2D();
         }
@@ -214,7 +218,7 @@ namespace pathtracer{
 
         // This should never happen. If it does, we just sample
         // the current node uniformly.
-        if(getFlux() <= 0){
+        if(nodes[index].getFlux() <= 0){
             // uniform over the node
             return Random::next2D();
         }
@@ -222,12 +226,14 @@ namespace pathtracer{
         // Otherwise, we sample a child: we sample a 1D
         // point, then do CDF inversion using flux as pdf.
         real randomNum = Random::next();
-        real target = randomNum * getFlux();
+        real target = randomNum * nodes[index].getFlux();
         real cumulative = 0.0;
         int selectedChild = -1;
 
         for(int i = 0; i < 4; i++){
-            cumulative += children[i]->getFlux();
+
+            long childIndex = nodes[index].firstChild + i;         
+            cumulative += nodes[childIndex].getFlux();
 
             if(target <= cumulative){
                 selectedChild = i;
@@ -241,274 +247,169 @@ namespace pathtracer{
             return Random::next2D();
         }
 
-        Vector2 p = children[selectedChild]->sample();
+        Vector2 p = sample(nodes[index].firstChild + selectedChild);
 
         // We transform to local space of this node before returning
-        return transformFromChild(p, selectedChild);
+        return nodes[index].transformFromChild(p, selectedChild);
     }
+
 
     // Returns the pdf of sampling a specific point p
     // (given in the local space of the current node)
-    real QuadTree::Node::pdf(const Vector2& p) const{
+    real QuadTree::pdf(long index, const Vector2& p) const{
 
-        if(isLeaf()){
+        if(nodes[index].isLeaf()){
             // The pdf of sampling a random 2D point
             // in the local space that is from (0, 0) to (1, 1).
             return 1.0;
         }
 
         // If no flux, fallback is to do uniform sampling on the node
-        if(getFlux() <= 0) {
+        if(nodes[index].getFlux() <= 0) {
             return 1.0;
         }
 
         // If this is the case, then we uniformly sample node
-        if(getFlux() < EPSILON){
+        if(nodes[index].getFlux() < EPSILON){
             return 1.0;
         }
 
-        real oneOverFlux = 1.0 / getFlux();
+        real oneOverFlux = 1.0 / nodes[index].getFlux();
         
-        int i = childIndex(p);
-        real choicePdf = (children[i]->getFlux() * oneOverFlux)
-            * 4 * children[i]->pdf(transformToChild(p, i));
+        int i = nodes[index].childIndex(p);
+        long childIndex = nodes[index].firstChild + i;
+
+        real choicePdf = (nodes[childIndex].getFlux() * oneOverFlux)
+            * 4 * pdf(childIndex, nodes[index].transformToChild(p, i));
 
         return choicePdf;
     }
+
 
     // Adapts a node: if it's a leaf with too much flux 
     // subdivides it into 4 children with a quarter of the flux. 
     // Then checks the children.
     // If an internal node has too little flux, prunes its
     // descendants.
-    void QuadTree::Node::adaptNode(real threshold){
+    void QuadTree::adaptNode(long index, real threshold){
 
-        if(isLeaf()){
+        if(nodes[index].isLeaf()){
 
             // Ensures no infinite recursion
-            if(getFlux() <= threshold || threshold < EPSILON){
+            if(nodes[index].getFlux() <= threshold || threshold < EPSILON){
                 return;
             }
 
-            subdivide();
+            subdivide(index);
         }
         // For internal nodes, prunes children
-        else if(getFlux() <= threshold){
-            cleanSubtree();
+        else if(nodes[index].getFlux() <= threshold){
+            pruneSubtree(index);
             return;
         }
 
         for(int i = 0; i < 4; i++){
-            children[i]->adaptNode(threshold);
+            adaptNode(nodes[index].firstChild + i, threshold);
         }
     }
+
 
     // Resets the subtree (sets flux to 0)
-    void QuadTree::Node::reset(){
+    void QuadTree::reset(long index){
 
-        flux.store(0.0);
+        nodes[index].flux.store(0.0);
 
-        if(isLeaf()){
+        if(nodes[index].isLeaf()){
             return;
         }
 
         for(int i = 0; i < 4; i++){
-            children[i]->reset();
+            reset(nodes[index].firstChild + i);
         }
     }
+
 
     // Creates a copy of the structure of the tree, with the same flux.
     // Sets the children of newNode.
-    void QuadTree::Node::copy(NodePtr newNode) const{
+    void QuadTree::copySubtree(long sourceIndex, QuadTree& destination,
+        long destinationIndex) const {
 
-        if(isLeaf()){
+
+        // The source index is the index of the tree node that needs
+        // to be copied in the original tree.
+        destination.nodes[destinationIndex].flux.store(
+            nodes[sourceIndex].getFlux());
+
+        if(nodes[sourceIndex].isLeaf()){
             return;
         }
 
-        for(int i = 0; i < 4; i++){
-            newNode->children[i] =
-                new Node(children[i]->getFlux());
+        // The first children from the source and the copied tree
+        long sourceFirst = nodes[sourceIndex].firstChild;
+        long destinationFirst = destination.nodes.size();
 
-            children[i]->copy(newNode->children[i]);
-        }
-    }
+        destination.nodes.emplace_back(nodes[sourceFirst].getFlux());
+        destination.nodes.emplace_back(nodes[sourceFirst + 1].getFlux());
+        destination.nodes.emplace_back(nodes[sourceFirst + 2].getFlux());
+        destination.nodes.emplace_back(nodes[sourceFirst + 3].getFlux());
 
-    // Initializes a tree with just a root and 0 flux
-    QuadTree::QuadTree(int baseDepth) : m_root{new Node(0.0)} {
-        initialize(baseDepth);
-    }
+        destination.nodes[destinationIndex].firstChild = destinationFirst;
 
+        copySubtree(sourceFirst, destination, destinationFirst);
+        copySubtree(sourceFirst + 1, destination, destinationFirst + 1);
+        copySubtree(sourceFirst + 2, destination, destinationFirst + 2);
+        copySubtree(sourceFirst + 3, destination, destinationFirst + 3);
 
-    void QuadTree::initialize(int depth){
-        assert(depth >= 0);
-        m_root->subdivideToDepth(depth);
-    }
-
-
-    QuadTree::~QuadTree(){
-        m_root->cleanSubtree();
-        delete m_root;
-    }
-
-    real QuadTree::getFlux() const{
-        return m_root->getFlux();
     }
 
 
-    real QuadTree::getFlux(const Vector3& direction) const{
-        Vector2 coord = SquareToSphereUniform::inverse(direction);
-        return m_root->getFlux(coord);
-    }
 
+    real QuadTree::getFlux(long index, const Vector2& p) const{
 
-    real QuadTree::Node::getFlux(const Vector2& p) const{
-
-        if(isLeaf()){
-            return getFlux();
+        if(nodes[index].isLeaf()){
+            return nodes[index].getFlux();
         }
 
         // Otherwise, check children
-        int i = childIndex(p);
-        return children[i]->getFlux(transformToChild(p, i));
+        int i = nodes[index].childIndex(p);
+        long childIndex = nodes[index].firstChild + i;
+
+        return getFlux(childIndex, nodes[index].transformToChild(p, i));
         
     }
 
 
+    
 
-    // Accumulates / adds flux into the appropriate leaf node,
-    // given a direction, during training. 
-    // Each node represents a range of angles in spherical coordinates.
-    void QuadTree::accumulate(const Vector3& direction, real contribution,
-        DirectionalFilter filter){
+    AxisAlignedRectangle QuadTree::boxAt(long index, const Vector2& p) const{
 
-        // First we map the direction to spherical coordinate
-        Vector2 coord = SquareToSphereUniform::inverse(direction);
-
-        if(filter == DirectionalFilter::NEAREST){
-            // Nothing changes here
-            m_root->accumulate(coord, contribution);
-        }
-        else if(filter == DirectionalFilter::BOX){
-            AxisAlignedRectangle box = m_root->boxAt(coord);
-            // We can clip the box to ensure we don't leave the (0, 1) at root
-            box.setMaxCorner(box.maxCorner().min(Vector2(1.0)));
-            box.setMinCorner(box.minCorner().max(Vector2(0.0)));
-            m_root->accumulateBox(box, contribution);
-        }
-        else{
-            LOG_WARNING("Unknown filtering selected, defaulting to nearest.");
-            m_root->accumulate(coord, contribution);
-        }
-    }
-
-    // During the training process, leafs have their fluxes updated.
-    // But their parents' fluxes remain stale. After training, this
-    // recomputeFlux function is called to update the flux of every
-    // internal node.
-    // We could have added flux every single time we call accumulate,
-    // while going down the tree, but that can add some cost,
-    // as it requires using atomic operations a lot (unlike recompute
-    // which is called after path tracing).
-    void QuadTree::recomputeFlux(){
-        m_root->recomputeFlux();
-    }
-
-    // This samples a direction from the tree (only used AFTER training 
-    // and recomputing the flux). Used during rendering or while training
-    // the next SD tree iteration.
-    // Sampling is done hierarchically: each node chooses to visit a
-    // child proportional to its flux compared to its own.
-    Vector3 QuadTree::sample() const{
-
-        // Samples a random direction by sampling one of the children
-        // at each step (and at the leaf samples a point
-        // on the leaf).
-        Vector2 p = m_root->sample();
-        return SquareToSphereUniform::transform(p);
-    }
-
-    // Returns the pdf of having sampled a direction. Again only to be
-    // used after training and recomputing the flux.
-    // The pdf is in solid angles.
-    real QuadTree::pdf(const Vector3& direction) const{
-
-        Vector2 coord = SquareToSphereUniform::inverse(direction);
-
-        // We multiply by 1/4 PI to get the solid angle measure
-        // (since unit sphere has 4 PI surface area, and it is
-        // transformed to unit sphere).
-        real p = m_root->pdf(coord) * INV_FOUR_PI;
-        return p;
-    }
-
-    // Adaptively subdivides the tree's nodes if they have too much
-    // flux, or prune children if they have too little. Used after
-    // training, sampling, and pdf, when preparing to copy the tree
-    // for the next iteration.
-    // During this process, if a node is split, the children each
-    // receive a quarter of its flux (information to be used while
-    // subdividing, since a node's newly formed children may be
-    // subdivided as well).
-    // Note that after training a tree, we do not use the refined
-    // version in rendering, refinement is for the next ieration
-    // (since refining it spreads the flux evenly)
-    void QuadTree::adaptTree(){
-
-        // The threshold is 1 percent of total flux
-        real threshold = m_root->getFlux() * 0.01;
-        m_root->adaptNode(threshold);
-    }
-
-    // Finally, before copying the tree to be used in the next iteration,
-    // the current tree gets the flux reset to 0. The new tree starts
-    // anew with no accumulated flux from previous iterations, but keeps
-    // the newly updated structure, and uses the previous tree
-    // (before refinement, before reset), in order to sample its paths 
-    // and guide them.
-    void QuadTree::reset(){
-        m_root->reset();
-    }
-
-    // Returns a tree with the same structure and flux
-    QuadTree* QuadTree::copyTree(){
-
-        QuadTree* newTree = new QuadTree(0);
-
-        newTree->m_root->addFlux(m_root->getFlux());
-
-        m_root->copy(newTree->m_root);
-
-        return newTree;
-    }
-
-
-    AxisAlignedRectangle QuadTree::Node::boxAt(const Vector2& p) const{
-
-        if (isLeaf()) {
+        if (nodes[index].isLeaf()) {
             // Here we just return the box centered at p with 0.5 to either
             // side (size in local coordinates).
             return AxisAlignedRectangle(p - Vector2(0.5), p + Vector2(0.5));
         }
 
-        int i = childIndex(p);
-        Vector2 newP = transformToChild(p, i);
-        AxisAlignedRectangle box = children[i]->boxAt(newP);
+        int i = nodes[index].childIndex(p);
+        Vector2 newP = nodes[index].transformToChild(p, i);
+        long childIndex = nodes[index].firstChild + i;
+
+        AxisAlignedRectangle box = boxAt(childIndex, newP);
 
         // Back to local space
         return AxisAlignedRectangle(
-            transformFromChild(box.minCorner(), i),
-            transformFromChild(box.maxCorner(), i)
+            nodes[index].transformFromChild(box.minCorner(), i),
+            nodes[index].transformFromChild(box.maxCorner(), i)
         );
     }
 
 
-    void QuadTree::Node::accumulateBox(const AxisAlignedRectangle& box, 
+    void QuadTree::accumulateBox(long index, const AxisAlignedRectangle& box, 
         real contribution) {
 
         Vector2 m0 = box.minCorner();
         Vector2 m1 = box.maxCorner();
 
-        if(isLeaf()){
+        if(nodes[index].isLeaf()){
 
             // We first need to determine the proportion of overlap
             // This is the overlap size
@@ -524,14 +425,14 @@ namespace pathtracer{
 
             real prop = overlapArea / boxArea;
 
-            addFlux(contribution * prop);
+            nodes[index].addFlux(contribution * prop);
             return;
         }
 
         // Goes into every child the box overlaps
         for(int c = 0; c < 4; c++){
-            Vector2 childM0 = transformToChild(m0, c);
-            Vector2 childM1 = transformToChild(m1, c);
+            Vector2 childM0 = nodes[index].transformToChild(m0, c);
+            Vector2 childM1 = nodes[index].transformToChild(m1, c);
 
             // We hit the child if every point in max is larger than the
             // lower bound, otherwise we miss it. Same for min.
@@ -539,7 +440,8 @@ namespace pathtracer{
            
             // If it overlaps this leaf
             if(hit){
-                children[c]->accumulateBox(AxisAlignedRectangle(childM0, childM1), 
+                long childIndex = nodes[index].firstChild + c;
+                accumulateBox(childIndex, AxisAlignedRectangle(childM0, childM1), 
                     contribution);
             }
         }
@@ -548,16 +450,16 @@ namespace pathtracer{
 
 
 
-    void QuadTree::Node::gatherStatistics(int depth, int& nodes, int& leaves,
-        int& maxDepth, int& zeroLeaves, real& minFlux, real& maxFlux,
-        real& leafSum, real& depthSum) const{
+    void QuadTree::gatherStatistics(long index, int depth, int& nodeNum, 
+        int& leaves, int& maxDepth, int& zeroLeaves, real& minFlux, 
+        real& maxFlux, real& leafSum, real& depthSum) const{
 
-        nodes++;
+        nodeNum++;
         maxDepth = std::max(maxDepth, depth);
 
-        if(isLeaf()){
+        if(nodes[index].isLeaf()){
 
-            real f = getFlux();
+            real f = nodes[index].getFlux();
             leaves++;
             depthSum += depth;
             leafSum += f;
@@ -572,28 +474,20 @@ namespace pathtracer{
         }
 
         for(int i = 0; i < 4; i++){
-            children[i]->gatherStatistics(depth + 1, nodes, leaves, maxDepth,
+            long childIndex = nodes[index].firstChild + i;
+            gatherStatistics(childIndex, depth + 1, nodeNum, leaves, maxDepth,
                 zeroLeaves, minFlux, maxFlux, leafSum, depthSum);
         }
     }
 
 
-    void QuadTree::gatherStatistics(int& nodes, int& leaves, int& maxDepth,
-        int& zeroLeaves, real& minFlux, real& maxFlux, real& leafSum,
-        real& depthSum) const{
+    void QuadTree::collectCells(long index, const Vector2& min, 
+        const Vector2& max, real density, VisualizableData& out) const{
 
-        m_root->gatherStatistics(0, nodes, leaves, maxDepth, zeroLeaves,
-            minFlux, maxFlux, leafSum, depthSum);
-    }
-
-
-    void QuadTree::Node::collectCells(const Vector2& min, const Vector2& max,
-        real density, VisualizableData& out) const{
-
-        real flux = getFlux();
+        real flux = nodes[index].getFlux();
 
         // Same fallback as pdf()
-        if(isLeaf() || flux < EPSILON){
+        if(nodes[index].isLeaf() || flux < EPSILON){
             out.push_back({{min.x(), min.y()}, {max.x(), max.y()}, density});
             return;
         }
@@ -606,16 +500,164 @@ namespace pathtracer{
             Vector2 childMax((i & 1) ? max.x() : mid.x(),
                 (i & 2) ? max.y() : mid.y());
 
-            real childDensity = density * (children[i]->getFlux() / flux) * 4.0;
+            long childIndex = nodes[index].firstChild + i;
+            real childDensity = density 
+                * (nodes[childIndex].getFlux() / flux) * 4.0;
 
-            children[i]->collectCells(childMin, childMax, childDensity, out);
+            collectCells(childIndex, childMin, childMax, childDensity, out);
         }
+    }
+
+
+    //=========================== PUBLIC FUNCTIONS =============================
+
+
+    // Initializes a tree with just a root and 0 flux
+    QuadTree::QuadTree(int baseDepth) {
+        nodes.emplace_back(0.0);
+        initialize(baseDepth);
+    }
+
+
+    void QuadTree::initialize(int depth){
+        assert(depth >= 0);
+        subdivideToDepth(0, depth);
+    }
+
+
+    real QuadTree::getFlux() const{
+        return nodes[0].getFlux();
+    }
+
+
+    real QuadTree::getFlux(const Vector3& direction) const{
+        Vector2 coord = SquareToSphereUniform::inverse(direction);
+        return getFlux(0, coord);
+    }
+
+
+    // Accumulates / adds flux into the appropriate leaf node,
+    // given a direction, during training. 
+    // Each node represents a range of angles in spherical coordinates.
+    void QuadTree::accumulate(const Vector3& direction, real contribution,
+        DirectionalFilter filter){
+
+        // First we map the direction to spherical coordinate
+        Vector2 coord = SquareToSphereUniform::inverse(direction);
+
+        if(filter == DirectionalFilter::NEAREST){
+            // Nothing changes here
+            accumulate(0, coord, contribution);
+        }
+        else if(filter == DirectionalFilter::BOX){
+            AxisAlignedRectangle box = boxAt(0, coord);
+            // We can clip the box to ensure we don't leave the (0, 1) at root
+            box.setMaxCorner(box.maxCorner().min(Vector2(1.0)));
+            box.setMinCorner(box.minCorner().max(Vector2(0.0)));
+            accumulateBox(0, box, contribution);
+        }
+        else{
+            LOG_WARNING("Unknown filtering selected, defaulting to nearest.");
+            accumulate(0, coord, contribution);
+        }
+    }
+
+
+    // During the training process, leafs have their fluxes updated.
+    // But their parents' fluxes remain stale. After training, this
+    // recomputeFlux function is called to update the flux of every
+    // internal node.
+    // We could have added flux every single time we call accumulate,
+    // while going down the tree, but that can add some cost,
+    // as it requires using atomic operations a lot (unlike recompute
+    // which is called after path tracing).
+    void QuadTree::recomputeFlux(){
+        recomputeFlux(0);
+    }
+
+
+    // This samples a direction from the tree (only used AFTER training 
+    // and recomputing the flux). Used during rendering or while training
+    // the next SD tree iteration.
+    // Sampling is done hierarchically: each node chooses to visit a
+    // child proportional to its flux compared to its own.
+    Vector3 QuadTree::sample() const{
+
+        // Samples a random direction by sampling one of the children
+        // at each step (and at the leaf samples a point
+        // on the leaf).
+        Vector2 p = sample(0);
+        return SquareToSphereUniform::transform(p);
+    }
+
+
+    // Returns the pdf of having sampled a direction. Again only to be
+    // used after training and recomputing the flux.
+    // The pdf is in solid angles.
+    real QuadTree::pdf(const Vector3& direction) const{
+
+        Vector2 coord = SquareToSphereUniform::inverse(direction);
+
+        // We multiply by 1/4 PI to get the solid angle measure
+        // (since unit sphere has 4 PI surface area, and it is
+        // transformed to unit sphere).
+        real p = pdf(0, coord) * INV_FOUR_PI;
+        return p;
+    }
+
+    
+    // Adaptively subdivides the tree's nodes if they have too much
+    // flux, or prune children if they have too little. Used after
+    // training, sampling, and pdf, when preparing to copy the tree
+    // for the next iteration.
+    // During this process, if a node is split, the children each
+    // receive a quarter of its flux (information to be used while
+    // subdividing, since a node's newly formed children may be
+    // subdivided as well).
+    // Note that after training a tree, we do not use the refined
+    // version in rendering, refinement is for the next ieration
+    // (since refining it spreads the flux evenly)
+    void QuadTree::adaptTree(){
+
+        // The threshold is 1 percent of total flux
+        real threshold = nodes[0].getFlux() * 0.01;
+        adaptNode(0, threshold);
+    }
+
+
+    // Finally, before copying the tree to be used in the next iteration,
+    // the current tree gets the flux reset to 0. The new tree starts
+    // anew with no accumulated flux from previous iterations, but keeps
+    // the newly updated structure, and uses the previous tree
+    // (before refinement, before reset), in order to sample its paths 
+    // and guide them.
+    void QuadTree::reset(){
+        reset(0);
+    }
+
+
+    // Returns a tree with the same structure and flux
+    QuadTree* QuadTree::copyTree(){
+
+        QuadTree* newTree = new QuadTree(0);
+        copySubtree(0, *newTree, 0);
+
+        return newTree;
+    }
+
+
+    void QuadTree::gatherStatistics(int& nodes, int& leaves, int& maxDepth,
+        int& zeroLeaves, real& minFlux, real& maxFlux, real& leafSum,
+        real& depthSum) const{
+
+        gatherStatistics(0, 0, nodes, leaves, maxDepth, zeroLeaves,
+            minFlux, maxFlux, leafSum, depthSum);
     }
 
 
     VisualizableData QuadTree::getVisualizationData() const{
         VisualizableData data;
-        m_root->collectCells(Vector2(0.0), Vector2(1.0), 1.0, data);
+        collectCells(0, Vector2(0.0), Vector2(1.0), 1.0, data);
         return data;
     }
 

@@ -26,17 +26,11 @@ namespace pathtracer{
 
     private:
 
-        class Node;
-        typedef Node* NodePtr;
+        struct Node{
 
-        class Node{
-
-            friend class QuadTree;
-
-        private:
-
-            // The children of this node
-            Node* children[4];
+            // The children of this node start at this index and live
+            // in consecutive cells.
+            long firstChild;
 
             // The flux of the node. It is atomic as multiple threads
             // may write (sum) into it. Other datafields are only
@@ -45,14 +39,17 @@ namespace pathtracer{
             // multi-threaded), there is no need to make them atomic.
             std::atomic<real> flux;
 
-        public:
-
             Node(real flux);
 
-            // Prunes the descendants of a node
-            void cleanSubtree();
+            Node(const Node&) = delete;
+            Node& operator=(const Node&) = delete;
+            Node(Node&& other) noexcept;
+            Node& operator=(Node&& other) noexcept;
 
-            bool isLeaf() const;
+
+            bool isLeaf() const{
+                return firstChild < 0;
+            }
 
             void addFlux(real value);
 
@@ -75,88 +72,91 @@ namespace pathtracer{
             // current node's local space.
             Vector2 transformFromChild(const Vector2& p, int child) const;
 
-            // Subdivides the node, and gives each child a quarter
-            // of its flux.
-            void subdivide();
-
-            // Adds flux to node if inside its own quadrant, and leaf.
-            // Else either return or check children.
-            void accumulate(const Vector2& p, real contribution);
-
-            // Recomputes the flux of the parent using the childrens',
-            // but first recomputes children's flux since they may
-            // be stale too.
-            void recomputeFlux();
-
-            // Samples one of the children proportional to its flux,
-            // and continues down. When a lead is hit, just samples
-            // the local space uniformly and returns a 2D point in
-            // local space.
-            // Each node then transforms the received point to their
-            // own local space.
-            Vector2 sample() const;
-
-            // Returns the pdf of sampling a specific point p
-            // (given in the local space of the current node)
-            real pdf(const Vector2& p) const;
-
-            // Adapts a node: if it's a leaf with too much flux 
-            // subdivides it into 4 children with a quarter of the flux. 
-            // Then checks the children.
-            // If an internal node has too little flux, prunes its
-            // descendants.
-            void adaptNode(real threshold);
-
-
-            // Subdivides a node some amount of depth
-            void subdivideToDepth(int depth);
-
-
-            // Resets the subtree (sets flux to 0)
-            void reset();
-
-            // Creates a copy of the structure of the tree, with the same flux.
-            // Sets the children of newNode.
-            void copy(NodePtr newNode) const;
-
-
-            real getFlux(const Vector2& p) const;
-
-
-            // Returns the box centered at p of the same size as the leaf
-            // it is in.
-            AxisAlignedRectangle boxAt(const Vector2& p) const;
-
-
-            // This function accumulates not in leaf of point p, but in all
-            // leafs that intersect the given box.
-            // The weight that is accumulated is divided based on overlap
-            // proportion.
-            void accumulateBox(const AxisAlignedRectangle& box, 
-                real contribution);
-
-
-            void gatherStatistics(int depth, int& nodes, int& leaves, 
-                int& maxDepth, int& zeroLeaves, real& minFlux, 
-                real& maxFlux, real& leafSum, real& depthSum) const;
-
-
-            // Visualizes the density at each node. Fills data into out.
-            void collectCells(const Vector2& min, const Vector2& max, 
-                real density, VisualizableData& out) const;
-                
-
         };
 
-        // The root of the tree
-        NodePtr m_root;
+
+        // Subdivides the node, and gives each child a quarter
+        // of its flux.
+        void subdivide(long index);
+
+        // Prunes the descendants of a node
+        void pruneSubtree(long index);
+
+        // Adds flux to node if inside its own quadrant, and leaf.
+        // Else either return or check children.
+        void accumulate(long index, const Vector2& p, real contribution);
+
+        // Recomputes the flux of the parent using the childrens',
+        // but first recomputes children's flux since they may
+        // be stale too.
+        void recomputeFlux(long index);
+
+        // Samples one of the children proportional to its flux,
+        // and continues down. When a lead is hit, just samples
+        // the local space uniformly and returns a 2D point in
+        // local space.
+        // Each node then transforms the received point to their
+        // own local space.
+        Vector2 sample(long index) const;
+
+        // Returns the pdf of sampling a specific point p
+        // (given in the local space of the current node)
+        real pdf(long index, const Vector2& p) const;
+
+        // Adapts a node: if it's a leaf with too much flux 
+        // subdivides it into 4 children with a quarter of the flux. 
+        // Then checks the children.
+        // If an internal node has too little flux, prunes its
+        // descendants.
+        void adaptNode(long index, real threshold);
+
+
+        // Subdivides a node some amount of depth
+        void subdivideToDepth(long index, int depth);
+
+
+        // Resets the subtree (sets flux to 0)
+        void reset(long index);
+
+        // Creates a copy of the structure of the tree, with the same flux.
+        // Sets the children of newNode.
+        void copySubtree(long sourceIndex, QuadTree& destination,
+            long destinationIndex) const;
+
+
+        real getFlux(long index, const Vector2& p) const;
+
+
+        // Returns the box centered at p of the same size as the leaf
+        // it is in.
+        AxisAlignedRectangle boxAt(long index, const Vector2& p) const;
+
+
+        // This function accumulates not in leaf of point p, but in all
+        // leafs that intersect the given box.
+        // The weight that is accumulated is divided based on overlap
+        // proportion.
+        void accumulateBox(long index, const AxisAlignedRectangle& box, 
+            real contribution);
+
+
+        void gatherStatistics(long index, int depth, int& nodes, int& leaves, 
+            int& maxDepth, int& zeroLeaves, real& minFlux, 
+            real& maxFlux, real& leafSum, real& depthSum) const;
+
+
+        // Visualizes the density at each node. Fills data into out.
+        void collectCells(long index, const Vector2& min, const Vector2& max, 
+            real density, VisualizableData& out) const;
+
+
+        std::vector<Node> nodes;
+
 
     public:
 
         // Initializes a tree with just a root and 0 flux
         QuadTree(int baseDepth);
-
-        ~QuadTree();
 
         // Initializes empty tree with some depth
         void initialize(int depth);
