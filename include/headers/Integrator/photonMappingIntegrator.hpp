@@ -35,12 +35,15 @@ namespace pathtracer{
         std::atomic<long long> m_bounceCount{0};
 
 
+    public:
+
+
         // A function that disperses photon in scene and saves
         // them into the map. Returns a new map.
-        PhotonMap* tracePhotons(const Scene& scene, ProgressReporter& reporter);
+        static PhotonMap* tracePhotons(const Scene& scene, 
+            ProgressReporter& reporter, long long photonCount, int maxDepth,
+            int threshold);
 
-
-    public:
 
         PhotonMappingIntegrator(int maxDepth, int photonCount, 
             real kernelRadius, KernelType kernelType, int threshold);

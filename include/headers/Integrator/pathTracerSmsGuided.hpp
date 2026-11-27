@@ -27,7 +27,7 @@ namespace pathtracer{
         PathTracerSmsGuided(int samples, int maxDepth, bool useHalfVector, 
             bool biased, bool twoStage, int newtonIterations, 
             int unbiasedTrials, int biasedTrials, real alpha, int initialSamples, 
-            int iterations, real c,  const Scene& scene);
+            int iterations, real c, const Scene& scene);
 
 
         ~PathTracerSmsGuided() override;

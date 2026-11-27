@@ -140,7 +140,7 @@ int main(int argc, char* argv[]) {
         auto* in = dynamic_cast<PixelIntegratorGuided*>(renderer->integrator());
         if(in){
 
-            Vector3 p(0, 1.98, 0.0);
+            Vector3 p(0.98, 1.0, 0);
             p = in->toTreeLocalSpace(p, *scene);
             auto dtree = in->m_guideTree->getDTree(p);
             serialize(dtree->getVisualizationData(), "output/trees/dtree.json");

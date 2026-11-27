@@ -103,7 +103,7 @@ namespace pathtracer{
             throughput = throughput * weight * (1.0f / p);
             // The new ray starts at the last intersected point
             // and points towards the new intersected point.
-            currRay = Ray(it.position() + sample.wi() * SHADOW_EPSILON,
+            currRay = Ray(it.position() + sample.wi() * SHADOW_EPSILON, 
                 sample.wi());
         }
 

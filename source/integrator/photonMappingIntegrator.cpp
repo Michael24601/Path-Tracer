@@ -39,13 +39,14 @@ namespace pathtracer{
 
 
     PhotonMap* PhotonMappingIntegrator::tracePhotons(const Scene& scene,
-        ProgressReporter& reporter){
+        ProgressReporter& reporter, long long photonCount, int maxDepth,
+        int threshold){
 
         // We create a photon vector for each thread to avoid data race
         std::vector<std::vector<Photon>> threadPhotons(omp_get_max_threads());
 
         // This is used for logging reports
-        reporter.start(m_photonCount, "Photon Tracing");
+        reporter.start(photonCount, "Photon Tracing");
 
         #pragma omp parallel
         {
@@ -54,7 +55,7 @@ namespace pathtracer{
 
             // Here we disperse the photons
             #pragma omp for schedule(dynamic, 64)
-            for (int photonIndex = 0; photonIndex < m_photonCount; photonIndex++) {
+            for (long long photonIndex = 0; photonIndex < photonCount; photonIndex++) {
 
                 if(g_stopRendering){
                     continue;
@@ -72,7 +73,7 @@ namespace pathtracer{
                     sample.direction);
 
                     
-                for (int depth = 0; depth < m_maxDepth; depth++) {
+                for (int depth = 0; depth < maxDepth; depth++) {
                     
                     if (g_stopRendering) {
                         break;
@@ -144,7 +145,7 @@ namespace pathtracer{
         }
 
         // Once we have our photons, we can create a map
-        return new PhotonMap(std::move(photons), m_threshold);
+        return new PhotonMap(std::move(photons), threshold);
     }
 
 
@@ -154,7 +155,8 @@ namespace pathtracer{
 
         // First calls trace photons
         if(m_map) delete m_map;
-        m_map = tracePhotons(scene, reporter);
+        m_map = tracePhotons(scene, reporter, m_photonCount, m_maxDepth,
+            m_threshold);
 
         // After that we just call the render function from the super
         // class, which will call the color function from this class.
