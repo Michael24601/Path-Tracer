@@ -238,22 +238,27 @@
     
     "renderer": {
         "pixel-resolution": [512, 512],
-        "message-count": 10,
+        "message-count": 5,
         "integrator": {
-            "type": "path-tracer-nee-sms",
+            "type": "path-tracer-sms-guided",
             "parameters": {
                 "max-depth": 100,
-                "sample-count": 10,
+                "sample-count": 150,
+
                 "use-halfvector": false,
                 "biased": false,
                 "two-stage": false,
                 "max-newton-iterations": 20,
                 "max-unbiased-trials": -1,
-                "max-biased-trials": 10
+                "max-biased-trials": 10,
+
+                "iteration-count": 4,
+                "first-iteration-sample-count": 1,
+                "spatial-subdivision-c": 12000,
+                "mis-alpha": 0.75
             }
         }
     },
-    
 
     "reference":{
         "file-name": "data/references/cornellBoxWater.exr",

@@ -234,6 +234,23 @@ namespace pathtracer{
         const Scene& scene, const Camera& camera, int width, int height, 
         ProgressReporter& reporter) {
 
+        auto latest = train(scene, camera, width, height, reporter);
+
+        if (g_stopRendering) {
+            return latest;
+        }
+        
+        // Then we render and return the result
+        return PixelIntegrator::render(scene, camera, width, height, reporter);
+        
+    }
+    
+
+    // This is the overriden render function that now includes training.
+    std::vector<std::vector<Vector3>> PixelIntegratorGuided::train(
+        const Scene& scene, const Camera& camera, int width, int height, 
+        ProgressReporter& reporter) {
+
         // In the first iteration, we don't use any guide tree, only
         // the training tree. The threshold is c * 2^k where k = 0.
 
@@ -314,9 +331,8 @@ namespace pathtracer{
         // The number of samples is the one initially reserved
         // for rendering (the one we preserved).
         m_samples = renderSamples;
-        
-        // Then we render and return the result
-        return PixelIntegrator::render(scene, camera, width, height, reporter);
+
+        return latest;
         
     }
 

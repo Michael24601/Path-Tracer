@@ -138,9 +138,15 @@ namespace pathtracer{
             m_root->subdivide(m_photons, m_threshold, 0);
         }
     }
+    
 
     PhotonMap::~PhotonMap(){
         delete m_root;
+    }
+
+    
+    const std::vector<Photon>& PhotonMap::getAllPhotons() const {
+        return m_photons;
     }
 
 
@@ -149,7 +155,6 @@ namespace pathtracer{
 
         m_root->getPhotons(m_photons, photons, center, radius * radius, 0);
     }
-
 
 
     void PhotonMap::Node::collectCells(const Vector3& min, const Vector3& max,

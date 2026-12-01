@@ -21,6 +21,9 @@
 #include <utility>
 #include "core/sceneUtil.hpp"
 #include "logger.hpp"
+
+#include "nextEventEstimation/nextEventEstimation.hpp"
+#include "bsdf/bsdf.hpp"
 #include <omp.h>
 
 
@@ -61,7 +64,6 @@ namespace pathtracer{
 
         // Then we train, render, and return the result
         return PixelIntegratorGuided::render(scene, camera, width, height, reporter);
-        
     }
 
 
@@ -199,6 +201,10 @@ namespace pathtracer{
 
         Vector3 finalEmission(0.0);
 
+        // saves the last sms sample bounce index
+        const Instance* lastInst = nullptr;
+
+
         // This includes the emission at every single point,
         // which is the same as 
 
@@ -217,14 +223,16 @@ namespace pathtracer{
             
             // If we have an emissive surface, add emission and break
             if(it.instance()->emission()){
-                Vector3 emission = it.evaluateEmission(wo);
-
-                color = color + emission * throughput;
-
-                finalEmission = emission;
+                if (i == 0 || lastInst->bsdf()->isSpecular()){
+                    Vector3 emission = it.evaluateEmission(wo);
+                    color = color + emission * throughput;
+                    finalEmission = emission;
+                }
                 
                 break;
             }
+
+            lastInst = it.instance();
 
             // ------ This next step is normal pathtracer ------
 
@@ -239,12 +247,39 @@ namespace pathtracer{
 
             Vector3 contribution(0.0);
 
+
+            // Next even estimation
+            if(!it.instance()->bsdf()->isSpecular()){
+
+                NextEventSample s = NextEventEstimation::sample(scene, it);
+
+                // Note that we evaluate, not sample the bsdf, since
+                // we already have a wi, so we just need the value
+                // and cosine. Also we ignore the pdf it returns since
+                // this is the pdf of the bsdf having generated said
+                // path (used in MIS for example).
+                BsdfSample bsdfEval = it.evaluateBsdf(wo, s.sample.wi());
+
+                if(!bsdfEval.isInvalid() && bsdfEval.cosine() > 0 && s.visibility) {
+
+                    // However, when we train the full path later, the added
+                    // contribution must also include the bsdf and cosine
+                    contribution = contribution +
+                        s.contribution * bsdfEval.bsdf() * bsdfEval.cosine();
+
+                    // Contribution includes pdf
+                    color = color + (contribution * throughput);
+
+                }
+            }
+
+
             // If the current surface is neither an emission nor specular,
             // we can try doing SMS.
             // We don't use guiding here, but we add the contributions
             // for the training down the line (NOT at this vertex).
             if(!it.instance()->bsdf()->isSpecular() && !it.instance()->emission() &&
-                it.instance()->isCausticReceiver() && !m_trainTree){
+                it.instance()->isCausticReceiver() && !m_trainTree && false){
 
                 std::vector<SmsOutput> outputs = sms->sample(it, wo, &scene);
 
@@ -292,10 +327,18 @@ namespace pathtracer{
                     real distanceSquared = (photon.point.position() 
                         - it.position()).lengthSquared();
 
+                    real kernelWeight = Kernel::weight(m_kernelType, distanceSquared, 
+                            radiusSquared);
+
+                    Vector3 intensity = photon.weight * sample.bsdf() 
+                        * kernelWeight;
+                        
+                    // We can record the photon now
+                    recordVertex(it, photon.wi, photon.weight * kernelWeight, 
+                        scene);
+
                     // Note, we only use bsdf here, not the whole weight
-                    irradiance = irradiance 
-                        + photon.weight * sample.bsdf()
-                        * Kernel::weight(m_kernelType, distanceSquared, radiusSquared);
+                    irradiance = irradiance + intensity; 
                 }
 
                 // We only do density estimation when we have at
@@ -307,11 +350,12 @@ namespace pathtracer{
                     irradiance = irradiance / (PI * radiusSquared * m_photonCount);
                     
                     // This is later normalized by number of photons
-                    contribution = irradiance * throughput / p;
+                    contribution = irradiance;
 
-                    color = color + irradiance * throughput / p;
-
-                    // No need to recurse further
+                    // No need to add the throughput since we use it for guiding,
+                    // and the throughput is not part of the irradiance which
+                    // is what's needed.
+                    
                     flag = true;
                         
                 }

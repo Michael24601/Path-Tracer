@@ -121,14 +121,14 @@
             "emission": {
                 "type": "lambertian",
                 "parameters": {
-                    "power": [500.0, 280.0, 120.0]
+                    "power": [2000.0, 1120.0, 480.0]
                 }
             },
             "parameters": {
                 "transform": [
-                    0.12, 0.0, 0.0, 0.0,
+                    0.06, 0.0, 0.0, 0.0,
                     0.0, 1.0, 0.0, 0.0,
-                    0.0, 0.0, 0.12, 0.0
+                    0.0, 0.0, 0.06, 0.0
                 ],
                 "vertex-data":{ 
                     "format": "obj",
@@ -205,7 +205,7 @@
                 "normal-map": {
                     "type": "texture",
                     "parameters": {
-                        "file-name": "data/textures/wavy_normal.png",
+                        "file-name": "data/textures/very_wavy_normal.png",
                         "border-mode": "repeat",
                         "filter-mode": "bilinear",
                         "file-type": "png"
@@ -238,17 +238,17 @@
         }
     },
     
-    "renderer": {
-        "pixel-resolution": [512, 512],
+    "renderer-": {
+        "pixel-resolution": [1024, 1024],
         "message-count": 10,
         "integrator": {
             "type": "path-tracer-nee-sms",
             "parameters": {
                 "max-depth": 100,
-                "sample-count": 24,
+                "sample-count": 25,
                 "use-halfvector": false,
                 "biased": false,
-                "two-stage": false,
+                "two-stage": true,
                 "max-newton-iterations": 20,
                 "max-unbiased-trials": -1,
                 "max-biased-trials": 10
@@ -256,19 +256,31 @@
         }
     },
 
-
-    "renderer-": {
-        "pixel-resolution": [512, 512],
-        "message-count": 5,
+    "renderer": {
+        "pixel-resolution": [1024, 1024],
+        "message-count": 50,
         "integrator": {
-            "type": "path-tracer-nee-mis-guided",
+            "type": "path-tracer-sms-guided",
             "parameters": {
                 "max-depth": 100,
-                "sample-count": 100,
+                "sample-count": 1000,
+
+                "use-halfvector": false,
+                "biased": false,
+                "two-stage": false,
+                "max-newton-iterations": 20,
+                "max-unbiased-trials": -1,
+                "max-biased-trials": 10,
+
                 "iteration-count": 4,
                 "first-iteration-sample-count": 2,
                 "spatial-subdivision-c": 12000,
-                "mis-alpha": 0.75
+                "mis-alpha": 0.75,
+
+                "photon-count": 500000,
+                "kernel-radius": 0.01,
+                "kernel-type": "uniform",
+                "threshold": 4
             }
         }
     }

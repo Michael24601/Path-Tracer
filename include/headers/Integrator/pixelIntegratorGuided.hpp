@@ -97,6 +97,12 @@ namespace pathtracer{
         );
 
 
+        // However, we will overwrite render() function in order to
+        // include the training phase.
+        std::vector<std::vector<Vector3>> train(const Scene&, 
+            const Camera&, int width, int height, ProgressReporter&);        
+
+
     public:
 
     
@@ -118,7 +124,7 @@ namespace pathtracer{
         std::vector<std::vector<Vector3>> render(const Scene&, 
             const Camera&, int width, int height,
             ProgressReporter&) override;        
-            
+
             
         // We don't overwrite print statistics or color,
         // or jitter... as those can be overriden by the non-virtual 

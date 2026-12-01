@@ -61,8 +61,6 @@ namespace pathtracer{
                 break;
             }
 
-            //if(it.instance()->bsdf()->isSpecular()
-            //    && i == 0) return Vector3(0.0);
 
             // If we have an emissive surface, add emission and break.
             // If last hit was a specular (can cast caustic), we ignore it,

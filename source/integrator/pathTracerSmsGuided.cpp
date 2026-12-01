@@ -11,6 +11,7 @@
 #include "pathGuiding/quadTree.hpp"
 #include "math/constants.hpp"
 #include "logger.hpp"
+#include "nextEventEstimation/nextEventEstimation.hpp"
 #include "bsdf/bsdf.hpp"
 #include "sms/specularManifoldSampling.hpp"
 #include "logger.hpp"
@@ -79,12 +80,9 @@ namespace pathtracer{
             // If last hit not specular, we can also add its contribution,
             // as no double counting.
             if(it.instance()->emission()){
-                if (i == 0 || i == 1 || !lastInst->bsdf()->isSpecular()){
-
+                if (i == 0 || lastInst->bsdf()->isSpecular()){
                     Vector3 emission = it.evaluateEmission(wo);
-
                     color = color + emission * throughput;
-
                     finalEmission = emission;
                 }
                 break;
@@ -102,7 +100,7 @@ namespace pathtracer{
             // We don't use guiding here, but we add the contributions
             // for the training down the line (NOT at this vertex).
             if(!it.instance()->bsdf()->isSpecular() && !it.instance()->emission() &&
-                it.instance()->isCausticReceiver()){
+                it.instance()->isCausticReceiver() && m_trainTree){
 
                 std::vector<SmsOutput> outputs = sms->sample(it, wo, &scene);
 
@@ -110,6 +108,11 @@ namespace pathtracer{
                 // weighted by throughput. Otherwise it is 0.0 anyway.
                 
                 for(const SmsOutput& output: outputs){
+
+                    if(m_trainTree){
+                        recordVertex(it, output.wi, output.contribution, scene);
+                    }
+
 
                     BsdfSample eval = it.evaluateBsdf(wo, output.wi);
                     Vector3 c = output.contribution * eval.bsdf() * eval.cosine();
@@ -119,6 +122,33 @@ namespace pathtracer{
 
                 color = color + contribution * throughput;
             }
+
+
+            // Next even estimation
+            if(!it.instance()->bsdf()->isSpecular()){
+
+                NextEventSample s = NextEventEstimation::sample(scene, it);
+
+                // Note that we evaluate, not sample the bsdf, since
+                // we already have a wi, so we just need the value
+                // and cosine. Also we ignore the pdf it returns since
+                // this is the pdf of the bsdf having generated said
+                // path (used in MIS for example).
+                BsdfSample bsdfEval = it.evaluateBsdf(wo, s.sample.wi());
+
+                if(!bsdfEval.isInvalid() && bsdfEval.cosine() > 0 && s.visibility) {
+
+                    // However, when we train the full path later, the added
+                    // contribution must also include the bsdf and cosine
+                    contribution = contribution +
+                        s.contribution * bsdfEval.bsdf() * bsdfEval.cosine();
+
+                    // Contribution includes pdf
+                    color = color + (contribution * throughput);
+
+                }
+            }
+
 
 
             // We add it here, be it 0.0 or whatever SMS contributed

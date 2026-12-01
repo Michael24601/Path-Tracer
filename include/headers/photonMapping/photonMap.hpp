@@ -76,6 +76,8 @@ namespace pathtracer{
 
         ~PhotonMap();
 
+        const std::vector<Photon>& getAllPhotons() const;
+
         void getPhotons(std::vector<Photon>& photons, const Vector3& center, 
             real radius) const;
 
